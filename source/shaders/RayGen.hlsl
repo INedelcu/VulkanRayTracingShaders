@@ -3,17 +3,17 @@
 // Input
 RaytracingAccelerationStructure AccelStruct : register(t0, space1);
 
-ConstantBuffer<FrameConstants> Frame : register(b0, space1);
+
+TextureCube<float4> EnvironmentMap : register(t1, space1);
+
+SamplerState LinearSampler : register(s0, space1);
 
 // Output
 RWTexture2D<float4> Accumulation : register(u1, space1);
 RWTexture2D<float4> Output : register(u2, space1);
 
-static const float3 kSkyHorizon = float3(0.60f, 0.75f, 0.90f);
-static const float3 kSkyZenith = float3(0.07, 0.21, 0.69);
-
-static const uint   kMaxPathSegments = 8;
-static const float  kExposure        = 0.8f;
+static const uint   kMaxPathSegments = 12;
+static const float  kExposure        = 1;
 
 // The share of sunlight reaching origin along direction, a point of the sun disc the hit shader picked: 0 behind an
 // opaque surface, the glass's tint behind glass, 1 in the open. Glass is non-opaque only for shadow rays, so its
@@ -147,9 +147,7 @@ void RayGen()
 [shader("miss")]
 void MissRadiance(inout RadiancePayload payload)
 {
-    float t = smoothstep(0.0f, 0.5f, WorldRayDirection().y);
-
-    payload.emitted = lerp(kSkyHorizon, kSkyZenith, t);
+    payload.emitted = EnvironmentMap.SampleLevel(LinearSampler, WorldRayDirection(), 0.0f).rgb;
 }
 
 [shader("miss")]

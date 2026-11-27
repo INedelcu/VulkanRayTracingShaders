@@ -30,6 +30,9 @@
     <ClInclude Include="source\Textures.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="source\Exr.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="source\VulkanBuffers.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -87,6 +90,12 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="source\Textures.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="source\Exr.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="source\TinyExr.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="source\VulkanBuffers.cpp">

@@ -3,6 +3,10 @@
 
 #include "SharedTypes.h"
 
+// The sun is measured off the environment map at load, so it reaches the shaders with the rest of the frame
+// rather than as a constant here. Every shader that samples it needs this, so it is declared once, here.
+ConstantBuffer<FrameConstants> Frame : register(b0, space1);
+
 // Set on camera rays and kept through mirror bounces: these rays can see the sun disc.
 static const uint kFlagSpecularPath = 1;
 
@@ -29,10 +33,14 @@ struct ShadowPayload
 };
 
 static const float  kPi            = 3.14159265f;
-static const float3 kSunDirection  = normalize(float3(-0.45f, 0.75f, 0.42f));
-static const float3 kSunColor      = float3(2.2f, 2.1f, 1.9f); // what a white diffuse surface facing the sun reflects
-static const float3 kSunIrradiance = kSunColor * kPi; // the light falling on a surface facing the sun
 static const float  kSunCosRadius  = cos(radians(2.0f)); // cosine of the sun disc's angular radius
+
+// The light falling on a surface facing the sun. Frame.sunColor is what a white diffuse surface facing it reflects,
+// and is zero for an environment map that holds no sun, which then lights the scene by itself.
+float3 SunIrradiance()
+{
+    return Frame.sunColor.xyz * kPi;
+}
 
 // The GGX width whose microfacets spread a reflection about as wide as the sun disc: half the disc's angular radius,
 // since a tilted microfacet turns the reflection by twice its tilt. Glossy lobes narrower than this are widened to it
@@ -112,10 +120,12 @@ float3 SampleSunDirection(inout uint rng)
     float sinTheta = sqrt(max(0.0f, 1.0f - cosTheta * cosTheta));
     float phi      = 2.0f * kPi * Random(rng);
 
-    float3 t, b;
-    BuildOrthonormalBasis(kSunDirection, t, b);
+    float3 sunDirection = Frame.sunDirection.xyz;
 
-    return t * (sinTheta * cos(phi)) + b * (sinTheta * sin(phi)) + kSunDirection * cosTheta;
+    float3 t, b;
+    BuildOrthonormalBasis(sunDirection, t, b);
+
+    return t * (sinTheta * cos(phi)) + b * (sinTheta * sin(phi)) + sunDirection * cosTheta;
 }
 
 // Rec. 709 luminance.

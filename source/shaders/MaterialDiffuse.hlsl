@@ -52,7 +52,7 @@ void ClosestHitDiffuse(inout RadiancePayload payload, in BuiltInTriangleIntersec
     if ((payload.flags & kFlagSpecularPath) == 0)
         coatSun = 0.0f;
 
-    payload.direct = (diffuseTint / kPi * saturate(dot(hit.shadingNormal, payload.sunDirection)) + coatSun) * kSunIrradiance;
+    payload.direct = (diffuseTint / kPi * saturate(dot(hit.shadingNormal, payload.sunDirection)) + coatSun) * SunIrradiance();
     payload.origin = OffsetRayOrigin(hit.smoothPosition, hit.geometricNormal);
 
     // The coat's share of the bounces, from the brightness of each lobe, kept within [0.1, 0.9] so neither starves.

@@ -6,6 +6,7 @@
 #include "RayTracingPipeline.h"
 #include "RayTracingScene.h"
 #include "RayTracingShader.h"
+#include "Textures.h"
 #include "VulkanDevice.h"
 #include "VulkanImages.h"
 
@@ -31,6 +32,13 @@ Image              g_OutputImage;
 uint32_t           g_AccumulationImageSlot = UINT32_MAX;
 uint32_t           g_OutputImageSlot = UINT32_MAX;
 uint32_t           g_LinearSamplerSlot = UINT32_MAX;
+Image              g_EnvironmentImage;
+uint32_t           g_EnvironmentSlot = UINT32_MAX;
+EnvironmentSun     g_Sun;
+
+// The environment the rays that hit nothing see. Any .exr in the textures folder works, either six square faces in
+// a strip or a 2:1 panorama. Leaving it empty keeps the sky gradient the renderer bakes itself.
+static const char* g_EnvironmentMapFile = "kloofendal_48d_partly_cloudy_puresky_4k.exr";
 RayTracingGlobalResources g_GlobalResources;
 RayTracingRayGenShader    g_RayGenShader;
 RayTracingHitRecords      g_HitRecords;
@@ -128,6 +136,38 @@ static void CreateGlobalResources()
     // One sampler for every texture of every material: the textures differ per material, how they are filtered does
     // not. It lives in the sampler heap, which is bound alongside the resource one.
     g_GlobalResources.AddHeapResource("LinearSampler", g_SamplerHeap.SlotOffset(g_LinearSamplerSlot));
+
+    g_GlobalResources.AddHeapResource("EnvironmentMap", g_ResourceHeap.SlotOffset(g_EnvironmentSlot));
+}
+
+// Reads the environment map into the resource heap, falling back to the baked sky gradient if the file named above
+// is missing or can't be read, so a missing .exr costs the look of the sky and not the run.
+static bool CreateEnvironmentMap()
+{
+    g_EnvironmentSlot = g_ResourceHeap.Allocate();
+
+    if (g_EnvironmentSlot == UINT32_MAX)
+        return false;
+
+    if (g_EnvironmentMapFile != nullptr && g_EnvironmentMapFile[0] != 0)
+        g_EnvironmentImage = LoadEnvironmentCubemap(g_EnvironmentMapFile, g_Sun);
+
+    // Without a map, the sky gradient and the sun the renderer started with.
+    if (g_EnvironmentImage.image == VK_NULL_HANDLE)
+    {
+        g_Sun = {};
+        g_EnvironmentImage = CreateProceduralSkyCubemap();
+    }
+
+    if (g_EnvironmentImage.image == VK_NULL_HANDLE)
+        return false;
+
+    char message[256];
+    _snprintf_s(message, _TRUNCATE, "%s: sun %.1f degrees above the horizon, color %.3f %.3f %.3f\n",
+                g_EnvironmentMapFile, Degrees(std::asin(g_Sun.direction.y)), g_Sun.color.x, g_Sun.color.y, g_Sun.color.z);
+    OutputDebugString(message);
+
+    return g_ResourceHeap.WriteSampledImage(g_EnvironmentSlot, g_EnvironmentImage);
 }
 
 // Trilinear and repeating. There is one mip level to sample for now, so the mip filter only says what would happen
@@ -189,6 +229,12 @@ bool InitializeRenderer(HINSTANCE hInstance, HWND hWnd)
         return false;
     }
 
+    if (!CreateEnvironmentMap())
+    {
+        MessageBox(hWnd, "Couldn't create the environment cubemap. Exiting.", "Error", MB_OK | MB_ICONEXCLAMATION);
+        return false;
+    }
+
     if (sizeof(PushData) > g_VkPhysicalDevices[g_CurrentPhysicalDevice].deviceDescriptorHeapProperties.maxPushDataSize)
     {
         MessageBox(hWnd, "The push data is larger than this GPU supports. Exiting.", "Error", MB_OK | MB_ICONEXCLAMATION);
@@ -229,7 +275,7 @@ void OnWindowResized(uint32_t width, uint32_t height)
 void OnMouseDrag(float deltaX, float deltaY)
 {
     g_Camera.yaw -= deltaX * 0.006f;
-    g_Camera.pitch = std::clamp(g_Camera.pitch + deltaY * 0.006f, Radians(2.0f), Radians(85.0f));
+    g_Camera.pitch = std::clamp(g_Camera.pitch + deltaY * 0.006f, Radians(2.0f), Radians(89.0f));
     g_AccumulatedFrames = 0;
 }
 
@@ -253,6 +299,7 @@ void ShutdownRenderer()
     g_RayGenShader.Destroy();
     DestroyImage(g_AccumulationImage);
     DestroyImage(g_OutputImage);
+    DestroyImage(g_EnvironmentImage);
     g_ResourceHeap.Destroy();
     g_SamplerHeap.Destroy();
 
@@ -334,6 +381,8 @@ static void RenderFrame(VkCommandBuffer cmdBuffer)
     pushData.frame.frameIndex = g_FrameIndex;
     pushData.frame.accumulatedFrames = g_AccumulatedFrames;
     pushData.frame.jitter = { Halton(g_AccumulatedFrames + 1, 2), Halton(g_AccumulatedFrames + 1, 3) };
+    pushData.frame.sunDirection = { g_Sun.direction.x, g_Sun.direction.y, g_Sun.direction.z, 0.0f };
+    pushData.frame.sunColor = { g_Sun.color.x, g_Sun.color.y, g_Sun.color.z, 0.0f };
 
     VkPushDataInfoEXT pushInfo = {};
     pushInfo.sType = VK_STRUCTURE_TYPE_PUSH_DATA_INFO_EXT;

@@ -35,7 +35,7 @@ void ClosestHitMetal(inout RadiancePayload payload, in BuiltInTriangleIntersecti
     if ((payload.flags & kFlagSpecularPath) == 0)
         sun = 0.0f;
 
-    payload.direct = sun * kSunIrradiance;
+    payload.direct = sun * SunIrradiance();
     payload.origin = OffsetRayOrigin(hit.smoothPosition, hit.geometricNormal);
 
     // Reflect off a visible microfacet. The weight, BRDF times cos over pdf, collapses to F G2 / G1 (Heitz 2018,

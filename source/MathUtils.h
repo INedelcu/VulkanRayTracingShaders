@@ -41,6 +41,7 @@ inline Vec3  Normalize(const Vec3& v) { return v * (1.0f / Length(v)); }
 
 constexpr float kPi = 3.14159265358979f;
 inline float Radians(float degrees) { return degrees * (kPi / 180.0f); }
+inline float Degrees(float radians) { return radians * (180.0f / kPi); }
 
 // Radical inverse: the digits of index in the given base, mirrored around the decimal point.
 inline float Halton(uint32_t index, uint32_t base)

@@ -44,10 +44,10 @@
   </ImportGroup>
   <PropertyGroup Label="UserMacros" />
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
-    <IncludePath>$(VULKAN_SDK)\Include;$(IncludePath)</IncludePath>
+    <IncludePath>$(VULKAN_SDK)\Include;includes\tinyexr;$(IncludePath)</IncludePath>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
-    <IncludePath>$(VULKAN_SDK)\Include;$(IncludePath)</IncludePath>
+    <IncludePath>$(VULKAN_SDK)\Include;includes\tinyexr;$(IncludePath)</IncludePath>
   </PropertyGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
     <ClCompile>
@@ -100,6 +100,7 @@
     <ClInclude Include="source\Shaders.h" />
     <ClInclude Include="source\SharedTypes.h" />
     <ClInclude Include="source\Textures.h" />
+    <ClInclude Include="source\Exr.h" />
     <ClInclude Include="source\VulkanBuffers.h" />
     <ClInclude Include="source\VulkanDevice.h" />
     <ClInclude Include="source\VulkanFunctions.h" />
@@ -118,6 +119,15 @@
     <ClCompile Include="source\ShaderReflection.cpp" />
     <ClCompile Include="source\Shaders.cpp" />
     <ClCompile Include="source\Textures.cpp" />
+    <ClCompile Include="source\Exr.cpp" />
+    <ClCompile Include="source\TinyExr.cpp" />
+    <ClCompile Include="includes\tinyexr\miniz.c">
+      <SDLCheck>false</SDLCheck>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <Optimization Condition="'$(Configuration)'=='Debug'">MaxSpeed</Optimization>
+      <BasicRuntimeChecks Condition="'$(Configuration)'=='Debug'">Default</BasicRuntimeChecks>
+      <DebugInformationFormat Condition="'$(Configuration)'=='Debug'">ProgramDatabase</DebugInformationFormat>
+    </ClCompile>
     <ClCompile Include="source\VulkanBuffers.cpp" />
     <ClCompile Include="source\VulkanDevice.cpp" />
     <ClCompile Include="source\VulkanImages.cpp" />

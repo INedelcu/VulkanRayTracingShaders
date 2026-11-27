@@ -1,12 +1,13 @@
 #include "VulkanImages.h"
 #include "VulkanBuffers.h"
 
-Image CreateImage(VkExtent2D extent, VkFormat format, uint32_t mipLevels, VkImageUsageFlags usage, const char* name)
+static Image CreateImageLayers(VkExtent2D extent, VkFormat format, uint32_t mipLevels, uint32_t layers, VkImageUsageFlags usage, const char* name)
 {
     Image result;
     result.format = format;
     result.extent = extent;
     result.mipLevels = mipLevels;
+    result.layers = layers;
 
     VkImageCreateInfo imageInfo = {};
     imageInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
@@ -14,7 +15,9 @@ Image CreateImage(VkExtent2D extent, VkFormat format, uint32_t mipLevels, VkImag
     imageInfo.format = format;
     imageInfo.extent = { extent.width, extent.height, 1 };
     imageInfo.mipLevels = mipLevels;
-    imageInfo.arrayLayers = 1;
+    imageInfo.arrayLayers = layers;
+    // Six layers are only a cubemap to a view that says so, and the view can only say so if the image allows it.
+    imageInfo.flags = layers == 6 ? VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT : 0;
     imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
     imageInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
     imageInfo.usage = usage;
@@ -45,6 +48,16 @@ Image CreateImage(VkExtent2D extent, VkFormat format, uint32_t mipLevels, VkImag
     return result;
 }
 
+Image CreateImage(VkExtent2D extent, VkFormat format, uint32_t mipLevels, VkImageUsageFlags usage, const char* name)
+{
+    return CreateImageLayers(extent, format, mipLevels, 1, usage, name);
+}
+
+Image CreateCubeImage(VkExtent2D extent, VkFormat format, uint32_t mipLevels, VkImageUsageFlags usage, const char* name)
+{
+    return CreateImageLayers(extent, format, mipLevels, 6, usage, name);
+}
+
 void DestroyImage(Image& image)
 {
     if (image.image != VK_NULL_HANDLE)
@@ -72,7 +85,7 @@ void TransitionImage(VkCommandBuffer commandBuffer, VkImage image, VkImageLayout
     barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     barrier.image = image;
-    barrier.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, mipLevels, 0, 1 };
+    barrier.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, mipLevels, 0, VK_REMAINING_ARRAY_LAYERS };
 
     VkDependencyInfo dependency = {};
     dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
