@@ -85,7 +85,7 @@ static bool CreateTextures(DescriptorHeap& resourceHeap)
     g_WhiteTextureSlot = AddTexture(resourceHeap, CreateWhiteTexture());
     g_CheckerTextureSlot = AddTexture(resourceHeap, LoadTexture("Checker.png"));
     g_MarbleTextureSlot = AddTexture(resourceHeap, LoadTexture("Marble.png"));
-    g_TerrainTextureSlot = AddTexture(resourceHeap, LoadTexture("Terrain.png"));
+    g_TerrainTextureSlot = AddTexture(resourceHeap, LoadTexture("Tiles.png"));
 
     if (g_CheckerTextureSlot == UINT32_MAX)
         g_CheckerTextureSlot = g_WhiteTextureSlot;
@@ -215,7 +215,7 @@ static void CreateInstances()
     ground.transform = Transform::Scale({ 16.0f, 1.0f, 16.0f });
     ground.material = &AddMaterial(g_DiffuseShader)
         .SetTexture("BaseColorMap", g_TerrainTextureSlot)
-        .SetVector("uvScale", { 16.0f, 16.0f });
+        .SetVector("uvScale", { 12.0f, 12.0f });
     AddInstance(ground);
 
     InstanceDescription cube1;
