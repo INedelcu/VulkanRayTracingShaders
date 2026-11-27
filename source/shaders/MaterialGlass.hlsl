@@ -74,11 +74,11 @@ void AnyHitGlassShadow(inout ShadowPayload payload, in BuiltInTriangleIntersecti
     float      eta            = hit.frontFace ? 1.0f / Material.ior : Material.ior;
     float3     absorptionRate = (1.0f - Material.color) * Material.extinction;
 
-    // Hits arrive in any order: entering multiplies by exp(+a t) and leaving by exp(-a t), so the product is
-    // exp(-a (t_leave - t_enter)) however they come. The geometry's no-duplicate flag keeps each crossing to one call.
-    float lengthSign = hit.frontFace ? 1.0f : -1.0f;
+    // Each crossing adds a signed length, so a matched pair leaves the glass between them whatever order they arrive in.
+    float depthSign = hit.frontFace ? -1.0f : 1.0f;
 
-    payload.transmittance *= (1.0f - FresnelDielectric(abs(dot(hit.shadingNormal, rayDirection)), eta)) * exp(lengthSign * absorptionRate * RayTCurrent());
+    payload.transmittance *= 1.0f - FresnelDielectric(abs(dot(hit.shadingNormal, rayDirection)), eta);
+    payload.opticalDepth  += depthSign * absorptionRate * RayTCurrent();
 
     IgnoreHit();
 }

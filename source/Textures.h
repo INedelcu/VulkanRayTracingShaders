@@ -18,32 +18,25 @@ Image LoadTexture(const char* name);
 // by it unconditionally instead of branching on whether one is bound.
 Image CreateWhiteTexture();
 
-// The one bright light a captured sky holds, measured off the map and taken out of it so the renderer can sample it
-// with shadow rays instead.
+// The sun of an environment map, sampled with shadow rays rather than found by chance in the map.
 struct EnvironmentSun
 {
-    // What the renderer lit the scene with before any map was read. A map that holds a sun replaces both, and one
-    // that does not keeps them, so a dim or sunless sky is still lit rather than nearly black.
+    // The defaults stand in for a map that holds no sun, so a dim or sunless sky is still lit.
     Vec3 direction = Normalize(Vec3{ -0.45f, 0.75f, 0.42f }); // toward the sun
     Vec3 color     = { 2.2f, 2.1f, 1.9f };                    // irradiance over pi: what a white surface facing it reflects
 };
 
-// Luminance above which a panorama texel counts as part of the sun. The brightest clouds in the maps in the textures
-// folder reach about 8 and the sun's core 75000, so anything in between separates the two.
+// Luminance that separates sun from sky: the brightest clouds in these maps reach about 8, the sun's core 75000.
 static const float kSunLuminanceThreshold = 20.0f;
 
-// Loads an environment map from an .exr in the textures folder as a six layer cube image in half precision, ready
-// for a sampled image descriptor, and reports the sun it took out of it. Both of the shapes an environment map comes
-// in are read: six square faces in a strip, across or down, in the order +X, -X, +Y, -Y, +Z, -Z, and a 2:1
-// equirectangular panorama, which is projected onto the faces here. faceSize is what a panorama is projected to, and
-// 0 picks a quarter of its width, about its own resolution; a strip keeps the size it already has. The returned
-// image is empty when the file can't be read, with the reason on the debug output.
+// An .exr environment map as a six layer RGBA16F cube image, and the sun taken out of it. Reads six square faces in
+// a strip, across or down, in the order +X, -X, +Y, -Y, +Z, -Z, and 2:1 equirectangular panoramas, which are
+// projected onto the faces. faceSize applies to a panorama; 0 picks a quarter of its width. Empty on failure.
 Image LoadEnvironmentCubemap(const char* name, EnvironmentSun& sun, uint32_t faceSize = 0);
 
-// Measures the sun of a panorama, the texels above threshold within ten degrees of the brightest one, and paints it
-// out with the sky around it. False when the map holds no sun, which leaves the panorama untouched.
+// The sun of a panorama: the texels above threshold within ten degrees of the brightest one, integrated into an
+// irradiance and a direction, then painted over with the sky around them. False when the map holds no sun.
 bool ExtractSun(HdrImage& panorama, float threshold, EnvironmentSun& sun);
 
-// The sky gradient the miss shader used to compute per ray, baked into a small cubemap: what the renderer binds
-// when there is no environment file to read, so the shader always has a cube to sample.
+// A sky gradient baked into a small cubemap, so the shader has a cube to sample when no map loads.
 Image CreateProceduralSkyCubemap();

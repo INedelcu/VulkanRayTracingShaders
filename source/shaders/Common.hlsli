@@ -3,8 +3,7 @@
 
 #include "SharedTypes.h"
 
-// The sun is measured off the environment map at load, so it reaches the shaders with the rest of the frame
-// rather than as a constant here. Every shader that samples it needs this, so it is declared once, here.
+// Declared here because every shader that samples the sun needs it, and the sun travels in the frame constants.
 ConstantBuffer<FrameConstants> Frame : register(b0, space1);
 
 // Set on camera rays and kept through mirror bounces: these rays can see the sun disc.
@@ -29,14 +28,14 @@ struct RadiancePayload
 struct ShadowPayload
 {
     float  visibility;    // 1 when the ray reached the sky, 0 when an opaque surface stopped it
-    float3 transmittance; // what the glass the ray crossed lets through
+    float3 transmittance; // what the interfaces the ray crossed let through, their Fresnel reflectance alone
+    float3 opticalDepth;  // Beer-Lambert depth of the glass between them; SunVisibility turns it into a factor
 };
 
 static const float  kPi            = 3.14159265f;
 static const float  kSunCosRadius  = cos(radians(2.0f)); // cosine of the sun disc's angular radius
 
-// The light falling on a surface facing the sun. Frame.sunColor is what a white diffuse surface facing it reflects,
-// and is zero for an environment map that holds no sun, which then lights the scene by itself.
+// The light falling on a surface facing the sun; Frame.sunColor is what a white diffuse surface reflects of it.
 float3 SunIrradiance()
 {
     return Frame.sunColor.xyz * kPi;

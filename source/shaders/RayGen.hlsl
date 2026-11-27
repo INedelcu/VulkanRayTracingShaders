@@ -29,9 +29,11 @@ float3 SunVisibility(float3 origin, float3 direction)
     ShadowPayload payload;
     payload.visibility    = 0.0f;
     payload.transmittance = float3(1.0f, 1.0f, 1.0f);
+    payload.opticalDepth  = float3(0.0f, 0.0f, 0.0f);
     TraceRay(AccelStruct, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_CLOSEST_HIT_SHADER, 0xFF, RAY_TYPE_SHADOW, RAY_TYPE_COUNT, RAY_TYPE_SHADOW, ray, payload);
 
-    return payload.visibility * payload.transmittance;
+    // A negative depth is an unpaired crossing, not a gain: glass only takes light away.
+    return payload.visibility * payload.transmittance * exp(-max(payload.opticalDepth, 0.0f));
 }
 
 // Khronos PBR Neutral (2024): base colors stay as authored under neutral light; only the top of the range is compressed.

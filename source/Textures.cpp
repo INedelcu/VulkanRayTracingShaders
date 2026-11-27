@@ -199,9 +199,8 @@ Image CreateWhiteTexture()
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Environment cubemaps. An .exr in the textures folder is read in one of two layouts and ends up as a cube either
-// way, so the shader only ever samples a cube: six square faces in a strip, which is how the maps exported from
-// Unity are stored, or an equirectangular panorama, which is projected onto the faces here.
+// Environment cubemaps. Both layouts an .exr arrives in end up as a cube: six square faces in a strip, or an
+// equirectangular panorama, which is projected onto the faces here.
 // ---------------------------------------------------------------------------------------------------------------
 
 namespace
@@ -499,10 +498,8 @@ Image LoadEnvironmentCubemap(const char* name, EnvironmentSun& sun, uint32_t fac
         return {};
     }
 
-    // The sun of a captured sky holds most of the map's light in a few hundred texels, which a bounce finds far too
-    // rarely to average out: it arrives thousands of times brighter than its neighbors and stays as a white speck
-    // for minutes. Measuring it and painting it out leaves a map a bounce can average, and hands the renderer a sun
-    // to sample with shadow rays instead, pointing the way the map's own sun does.
+    // Most of a captured sky's light sits in the few hundred texels of its sun, too few for a bounce to find
+    // reliably. Taking it out leaves a map a bounce can average, and gives the caller a sun to shadow-ray.
     sun = {};
     ExtractSun(image, kSunLuminanceThreshold, sun);
 
