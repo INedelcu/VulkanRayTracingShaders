@@ -37,6 +37,14 @@ LRESULT CALLBACK MainWindowProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM l
         OnMouseWheel((float)GET_WHEEL_DELTA_WPARAM(wParam) / WHEEL_DELTA);
         return 0;
 
+    case WM_KEYDOWN:
+        // F5 bookmarks the view in camera.txt and F9 goes back to it, which is also where the next run starts.
+        if (wParam == VK_F5)
+            OnSaveCamera();
+        else if (wParam == VK_F9)
+            OnLoadCamera();
+        return 0;
+
     case WM_SIZE:
         if (wParam != SIZE_MINIMIZED)
         {

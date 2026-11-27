@@ -12,6 +12,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <fstream>
+#include <iomanip>
+#include <sstream>
+#include <string>
 
 struct PushData
 {
@@ -56,6 +60,23 @@ double         g_TraceTimeSum = 0.0;
 uint32_t       g_TraceTimeCount = 0;
 ULONGLONG      g_TraceTimeReportTick = 0;
 
+// What the window can be driven with, in the title bar rather than only in the README.
+static const char* kCameraControls = "drag to orbit, wheel to zoom, F5 saves the view, F9 restores it";
+
+// Name, then what the renderer has to say now, then the controls. The controls go last because a title bar is cut
+// off at its right end and they are the same every frame, so they are the part worth losing first.
+static void SetWindowTitle(const char* detail)
+{
+    char title[384];
+
+    if (detail != nullptr)
+        _snprintf_s(title, _TRUNCATE, "%s - %s - %s", g_WindowTitle, detail, kCameraControls);
+    else
+        _snprintf_s(title, _TRUNCATE, "%s - %s", g_WindowTitle, kCameraControls);
+
+    SetWindowText(g_Window, title);
+}
+
 static bool RecreateSwapChainAndResetPresentId()
 {
     g_PresentId = 0;
@@ -73,9 +94,9 @@ static void ReportTraceTime(double milliseconds)
     if (now - g_TraceTimeReportTick < 500)
         return;
 
-    char title[256];
-    _snprintf_s(title, _TRUNCATE, "%s - vkCmdTraceRaysKHR: %.3f ms", g_WindowTitle, g_TraceTimeSum / g_TraceTimeCount);
-    SetWindowText(g_Window, title);
+    char detail[64];
+    _snprintf_s(detail, _TRUNCATE, "vkCmdTraceRaysKHR: %.3f ms", g_TraceTimeSum / g_TraceTimeCount);
+    SetWindowTitle(detail);
 
     g_TraceTimeSum = 0.0;
     g_TraceTimeCount = 0;
@@ -200,10 +221,18 @@ static bool UpdateRayTracingPipeline()
     return g_RayTracingPipeline.Update(g_RayGenShader, g_HitRecords);
 }
 
+static bool ReadCameraFile(OrbitCamera& camera);
+
 bool InitializeRenderer(HINSTANCE hInstance, HWND hWnd)
 {
     g_Window = hWnd;
     GetWindowText(hWnd, g_WindowTitle, sizeof(g_WindowTitle));
+
+    // Up before the scene loads, so the controls are there through the second or two that takes.
+    SetWindowTitle(nullptr);
+
+    // The view a previous run left behind. Nothing is drawn yet, so there is no accumulation to throw away.
+    ReadCameraFile(g_Camera);
 
     if (!InitializeVulkan(hInstance, hWnd))
         return false;
@@ -283,6 +312,98 @@ void OnMouseWheel(float steps)
 {
     g_Camera.distance = std::clamp(g_Camera.distance * std::pow(0.9f, steps), 3.0f, 40.0f);
     g_AccumulatedFrames = 0;
+}
+
+// A bookmark of the view, in a text file next to the executable, read once at startup when it is there.
+// Degrees and one value to a line, so the file reads and edits as it stands.
+static std::string CameraFilePath()
+{
+    char exePath[MAX_PATH] = {};
+    GetModuleFileNameA(nullptr, exePath, MAX_PATH);
+
+    const std::string directory = exePath;
+
+    return directory.substr(0, directory.find_last_of('\\') + 1) + "camera.txt";
+}
+
+static bool ReadCameraFile(OrbitCamera& camera)
+{
+    std::ifstream file(CameraFilePath());
+
+    if (!file)
+        return false;
+
+    // Start from what the camera is now, so a file missing a value leaves that one alone.
+    OrbitCamera loaded = camera;
+    std::string line;
+
+    while (std::getline(file, line))
+    {
+        std::istringstream parse(line);
+        std::string        name;
+        float              value = 0.0f;
+
+        if (!(parse >> name >> value) || name.empty() || name[0] == '#')
+            continue;
+
+        if      (name == "targetX")      loaded.target.x = value;
+        else if (name == "targetY")      loaded.target.y = value;
+        else if (name == "targetZ")      loaded.target.z = value;
+        else if (name == "yawDegrees")   loaded.yaw      = Radians(value);
+        else if (name == "pitchDegrees") loaded.pitch    = Radians(value);
+        else if (name == "distance")     loaded.distance = value;
+        else if (name == "fovDegrees")   loaded.fovY     = Radians(value);
+    }
+
+    camera = loaded;
+
+    return true;
+}
+
+static void ReportCamera(const char* what, const OrbitCamera& camera)
+{
+    char message[256];
+    _snprintf_s(message, _TRUNCATE, "%s %s: target (%.3f, %.3f, %.3f), yaw %.2f, pitch %.2f, distance %.3f\n",
+                what, CameraFilePath().c_str(), camera.target.x, camera.target.y, camera.target.z,
+                Degrees(camera.yaw), Degrees(camera.pitch), camera.distance);
+    OutputDebugString(message);
+}
+
+void OnSaveCamera()
+{
+    std::ofstream file(CameraFilePath());
+
+    if (!file)
+    {
+        OutputDebugString("Couldn't write the camera file.\n");
+        return;
+    }
+
+    file << std::fixed << std::setprecision(4);
+    file << "# The view this build starts at. Delete this file to go back to the default one.\n";
+    file << "targetX " << g_Camera.target.x << "\n";
+    file << "targetY " << g_Camera.target.y << "\n";
+    file << "targetZ " << g_Camera.target.z << "\n";
+    file << "yawDegrees " << Degrees(g_Camera.yaw) << "\n";
+    file << "pitchDegrees " << Degrees(g_Camera.pitch) << "\n";
+    file << "distance " << g_Camera.distance << "\n";
+    file << "fovDegrees " << Degrees(g_Camera.fovY) << "\n";
+
+    ReportCamera("Wrote", g_Camera);
+}
+
+// Reading it back mid-run moves the view, so the frames averaged so far are of somewhere else: start again.
+void OnLoadCamera()
+{
+    if (!ReadCameraFile(g_Camera))
+    {
+        OutputDebugString("No camera file to read.\n");
+        return;
+    }
+
+    g_AccumulatedFrames = 0;
+
+    ReportCamera("Read", g_Camera);
 }
 
 void ShutdownRenderer()
