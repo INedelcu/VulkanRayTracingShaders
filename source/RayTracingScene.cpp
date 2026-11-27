@@ -53,6 +53,7 @@ static RayTracingSurfaceShader g_GlassShader;
 static std::vector<Image> g_Textures;
 static uint32_t           g_WhiteTextureSlot = UINT32_MAX;   // the texture of a material that has none of its own
 static uint32_t           g_CheckerTextureSlot = UINT32_MAX;
+static uint32_t           g_MarbleTextureSlot = UINT32_MAX;
 static uint32_t           g_TerrainTextureSlot = UINT32_MAX;
 
 // Keeps the texture with the scene and returns the slot of its descriptor in the resource heap, which is what a
@@ -83,10 +84,14 @@ static bool CreateTextures(DescriptorHeap& resourceHeap)
 {
     g_WhiteTextureSlot = AddTexture(resourceHeap, CreateWhiteTexture());
     g_CheckerTextureSlot = AddTexture(resourceHeap, LoadTexture("Checker.png"));
+    g_MarbleTextureSlot = AddTexture(resourceHeap, LoadTexture("Marble.png"));
     g_TerrainTextureSlot = AddTexture(resourceHeap, LoadTexture("Terrain.png"));
 
     if (g_CheckerTextureSlot == UINT32_MAX)
         g_CheckerTextureSlot = g_WhiteTextureSlot;
+
+    if (g_MarbleTextureSlot == UINT32_MAX)
+        g_MarbleTextureSlot = g_WhiteTextureSlot;
 
     if (g_TerrainTextureSlot == UINT32_MAX)
         g_TerrainTextureSlot = g_WhiteTextureSlot;
@@ -237,7 +242,7 @@ static void CreateInstances()
     sphere1.mesh = MeshSphere;
     sphere1.transform = Transform::Translation({ -1.2f, 0.75f, 2.6f }) * Transform::Scale({ 0.75f, 0.75f, 0.75f });
     sphere1.material = &AddMaterial(g_DiffuseShader)
-        .SetVector("color", { 0.0f, 0.3f, 0.0f })
+        .SetTexture("BaseColorMap", g_MarbleTextureSlot)
         .SetFloat("roughness", 0.0f);
     AddInstance(sphere1);
 
@@ -654,6 +659,7 @@ void DestroyRayTracingScene()
     g_Textures.clear();
     g_WhiteTextureSlot = UINT32_MAX;
     g_CheckerTextureSlot = UINT32_MAX;
+    g_MarbleTextureSlot = UINT32_MAX;
 
     g_Meshes.clear();
     g_Instances.clear();
