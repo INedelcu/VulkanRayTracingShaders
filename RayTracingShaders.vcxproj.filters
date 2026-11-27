@@ -33,6 +33,9 @@
     <ClInclude Include="source\Exr.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="source\ObjLoader.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="source\VulkanBuffers.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -93,6 +96,9 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="source\Exr.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="source\ObjLoader.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="source\TinyExr.cpp">

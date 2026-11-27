@@ -10,8 +10,8 @@ struct OrbitCamera
 {
     Vec3  target = { 0.0f, 1.0f, 0.0f };
     float yaw = 0.0f;
-    float pitch = Radians(10.0f);
-    float distance = 9.0f;
+    float pitch = Radians(20.0f);
+    float distance = 10.0f;
     float fovY = Radians(60.0f);
 
     shared::FrameConstants MakeFrameConstants(uint32_t width, uint32_t height) const

@@ -1,7 +1,9 @@
 #include "RayTracingScene.h"
 #include "Geometry.h"
+#include "ObjLoader.h"
 #include "Textures.h"
 
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <deque>
@@ -15,7 +17,8 @@ enum MeshId : uint8_t
     MeshCube,
     MeshSphere,
     MeshTorus,
-    MeshCylinder
+    MeshCylinder,
+    MeshTeapot   // the one mesh that comes from a file rather than from Geometry.cpp
 };
 
 // A mesh and the acceleration structure built over it, which the instances of the mesh refer to.
@@ -52,7 +55,6 @@ static RayTracingSurfaceShader g_GlassShader;
 
 static std::vector<Image> g_Textures;
 static uint32_t           g_WhiteTextureSlot = UINT32_MAX;   // the texture of a material that has none of its own
-static uint32_t           g_CheckerTextureSlot = UINT32_MAX;
 static uint32_t           g_MarbleTextureSlot = UINT32_MAX;
 static uint32_t           g_TerrainTextureSlot = UINT32_MAX;
 
@@ -83,12 +85,8 @@ static uint32_t AddTexture(DescriptorHeap& resourceHeap, const Image& texture)
 static bool CreateTextures(DescriptorHeap& resourceHeap)
 {
     g_WhiteTextureSlot = AddTexture(resourceHeap, CreateWhiteTexture());
-    g_CheckerTextureSlot = AddTexture(resourceHeap, LoadTexture("Checker.png"));
     g_MarbleTextureSlot = AddTexture(resourceHeap, LoadTexture("Marble.png"));
     g_TerrainTextureSlot = AddTexture(resourceHeap, LoadTexture("Tiles.png"));
-
-    if (g_CheckerTextureSlot == UINT32_MAX)
-        g_CheckerTextureSlot = g_WhiteTextureSlot;
 
     if (g_MarbleTextureSlot == UINT32_MAX)
         g_MarbleTextureSlot = g_WhiteTextureSlot;
@@ -134,8 +132,8 @@ static void CreateMeshes()
 {
     const VkBufferUsageFlags geometryUsage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR;
 
-    const MeshData meshData[] = { CreateQuad(), CreateCube(), CreateUvSphere(128, 64), CreateTorus(1.0f, 0.32f, 256, 64), CreateCylinder(128) };
-    const char* meshNames[] = { "Quad", "Cube", "Sphere", "Torus", "Cylinder" };
+    const MeshData meshData[] = { CreateQuad(), CreateCube(), CreateUvSphere(128, 64), CreateTorus(1.0f, 0.32f, 256, 64), CreateCylinder(128), LoadObjMesh("utah_teapot.obj") };
+    const char* meshNames[] = { "Quad", "Cube", "Sphere", "Torus", "Cylinder", "Teapot" };
 
     for (size_t i = 0; i < std::size(meshData); i++)
     {
@@ -171,9 +169,9 @@ static bool CreateSurfaceShaders(const RayTracingGlobalResources& globals)
     if (!g_DiffuseShader.Create("MaterialDiffuse", diffuse, globals) || !g_MetalShader.Create("MaterialMetal", metal, globals) || !g_GlassShader.Create("MaterialGlass", glass, globals))
         return false;
 
-    // What a material of each shader is before it sets anything: a white matte surface, and a dielectric coat or body
-    // of the index of glass. A property a material doesn't set and a shader has no default for is left zero, which
-    // ior can't be: a coat of index 0 reflects everything.
+    // What a material of each shader is before it sets anything: a white surface, matte where it is opaque and
+    // clear where it is glass, with a dielectric coat or body of the index of glass. A property a material doesn't
+    // set and a shader has no default for is left zero, which ior can't be: a coat of index 0 reflects everything.
     g_DiffuseShader.DefaultProperties().SetVector("color", { 1.0f, 1.0f, 1.0f });
     g_DiffuseShader.DefaultProperties().SetFloat("ior", 1.5f);
     g_DiffuseShader.DefaultProperties().SetFloat("roughness", 1.0f);
@@ -186,10 +184,12 @@ static bool CreateSurfaceShaders(const RayTracingGlobalResources& globals)
     g_MetalShader.DefaultProperties().SetVector("color", { 1.0f, 1.0f, 1.0f });
     g_MetalShader.DefaultProperties().SetFloat("roughness", 1.0f);
 
+    // Glass starts clear rather than matte: a material that says nothing about its roughness wants a window, not a
+    // frosted one, and a rough default turns everything behind it into dark murk.
     g_GlassShader.DefaultProperties().SetVector("color", { 1.0f, 1.0f, 1.0f });
     g_GlassShader.DefaultProperties().SetFloat("ior", 1.5f);
     g_GlassShader.DefaultProperties().SetFloat("extinction", 1.0f);
-    g_GlassShader.DefaultProperties().SetFloat("roughness", 1.0f);
+    g_GlassShader.DefaultProperties().SetFloat("roughness", 0.0f);
 
     return true;
 }
@@ -206,10 +206,351 @@ static void AddInstance(const InstanceDescription& description)
     g_Instances.push_back(description);
 }
 
-// Each instance sets only the properties that differ from the defaults its shader gives a material: a diffuse or a
-// glass surface is white, with a coat of index 1.5 and a matte base, unless it says otherwise.
+// Every instance but the ground is this one teapot, so they share a bottom level acceleration structure and differ
+// only in material and placement. The mesh arrives y up with its base at y = 0, so a spot and a turn place one. The
+// scale holds the model's 6.4 by 4.0 footprint inside the spacing the layouts below assume.
+static const float kTeapotScale = 0.36f;
+
+static void AddTeapot(float x, float z, float yaw, const RayTracingMaterial& material)
+{
+    InstanceDescription teapot;
+    teapot.mesh = MeshTeapot;
+    teapot.transform = Transform::Translation({ x, 0.0f, z }) * Transform::RotationY(Radians(yaw)) * Transform::Scale({ kTeapotScale, kTeapotScale, kTeapotScale });
+    teapot.material = &material;
+    AddInstance(teapot);
+}
+
+// An alternative to the grid: 65 teapots placed by hand, each with its own material. Unused unless CreateInstances
+// calls it. Each material sets only what differs from its shader's defaults.
+static void CreateScatteredTeapots()
+{
+
+    // Diffuse: a base under a dielectric coat, the coat sharpening as roughness falls.
+    AddTeapot(  2.601f, -0.031f,  -121.4f, AddMaterial(g_DiffuseShader)
+        .SetVector("color", { 0.40f, 0.45f, 0.15f })
+        .SetFloat("roughness", 0.6f));
+    AddTeapot( -1.535f,  3.768f,    24.7f, AddMaterial(g_DiffuseShader)
+        .SetVector("color", { 0.65f, 0.60f, 0.85f })
+        .SetFloat("roughness", 0.25f));
+    AddTeapot( 10.116f,  6.340f,    49.8f, AddMaterial(g_DiffuseShader)
+        .SetVector("color", { 0.80f, 0.55f, 0.15f }));
+    AddTeapot( -5.506f, -7.018f,   104.9f, AddMaterial(g_DiffuseShader)
+        .SetVector("color", { 0.25f, 0.4f, 0.9f })
+        .SetFloat("roughness", 0.1f));
+    AddTeapot( 12.542f,  0.600f,   171.4f, AddMaterial(g_DiffuseShader)
+        .SetVector("color", { 0.30f, 0.35f, 0.45f })
+        .SetFloat("roughness", 0.15f));
+    AddTeapot(  8.494f, -4.885f,    17.6f, AddMaterial(g_DiffuseShader)
+        .SetVector("color", { 0.20f, 0.50f, 0.22f }));
+    AddTeapot( -4.606f,  4.196f,    32.3f, AddMaterial(g_DiffuseShader)
+        .SetVector("color", { 0.6f, 0.3f, 0.85f })
+        .SetFloat("roughness", 0.15f));
+    AddTeapot( -6.162f, -1.880f,    27.2f, AddMaterial(g_DiffuseShader)
+        .SetVector("color", { 0.9f, 0.9f, 0.87f })
+        .SetFloat("roughness", 0.2f));
+    AddTeapot( -2.629f,  1.573f,    56.2f, AddMaterial(g_DiffuseShader)
+        .SetVector("color", { 0.85f, 0.87f, 0.92f })
+        .SetFloat("roughness", 0.05f));
+    AddTeapot( -7.550f,  5.256f,   106.5f, AddMaterial(g_DiffuseShader)
+        .SetVector("color", { 0.85f, 0.35f, 0.08f }));
+    AddTeapot(  3.678f, -4.417f,   135.1f, AddMaterial(g_DiffuseShader)
+        .SetTexture("BaseColorMap", g_MarbleTextureSlot));
+    AddTeapot( -2.651f, -5.880f,  -168.4f, AddMaterial(g_DiffuseShader)
+        .SetVector("color", { 0.75f, 0.25f, 0.45f }));
+    AddTeapot(  9.635f, -6.713f,    -3.1f, AddMaterial(g_DiffuseShader)
+        .SetVector("color", { 0.45f, 0.3f, 0.6f })
+        .SetFloat("roughness", 0.4f));
+    AddTeapot(  1.351f,  6.678f,  -106.5f, AddMaterial(g_DiffuseShader)
+        .SetVector("color", { 0.12f, 0.12f, 0.14f })
+        .SetFloat("roughness", 0.2f));
+    AddTeapot( -3.595f,  7.300f,   -51.2f, AddMaterial(g_DiffuseShader)
+        .SetVector("color", { 0.75f, 0.35f, 0.22f })
+        .SetFloat("roughness", 0.5f));
+    AddTeapot(-10.707f,  0.411f,   -81.5f, AddMaterial(g_DiffuseShader)
+        .SetVector("color", { 0.6f, 0.04f, 0.04f })
+        .SetFloat("ior", 1.6f)
+        .SetFloat("roughness", 0.05f));
+    AddTeapot( 12.208f, -6.969f,    76.0f, AddMaterial(g_DiffuseShader)
+        .SetVector("color", { 0.90f, 0.40f, 0.35f }));
+    AddTeapot(  0.577f, -4.904f,   105.7f, AddMaterial(g_DiffuseShader)
+        .SetVector("color", { 0.45f, 0.85f, 0.70f })
+        .SetFloat("roughness", 0.3f));
+    AddTeapot(  0.017f, -2.630f,    76.3f, AddMaterial(g_DiffuseShader)
+        .SetVector("color", { 0.95f, 0.92f, 0.85f })
+        .SetFloat("roughness", 0.15f));
+    AddTeapot( 12.609f, -4.356f,    49.3f, AddMaterial(g_DiffuseShader)
+        .SetVector("color", { 0.80f, 0.65f, 0.15f }));
+    AddTeapot(  2.276f,  4.786f,   -20.1f, AddMaterial(g_DiffuseShader)
+        .SetVector("color", { 0.95f, 0.7f, 0.25f })
+        .SetFloat("roughness", 0.08f));
+    AddTeapot( -4.848f, -5.014f,   177.6f, AddMaterial(g_DiffuseShader)
+        .SetVector("color", { 0.55f, 0.36f, 0.17f }));
+    AddTeapot(  8.153f,  7.269f,   161.1f, AddMaterial(g_DiffuseShader)
+        .SetVector("color", { 0.92f, 0.88f, 0.75f })
+        .SetFloat("roughness", 0.3f));
+    AddTeapot( 10.140f, -3.571f,   -71.0f, AddMaterial(g_DiffuseShader)
+        .SetVector("color", { 0.0f, 0.3f, 0.0f })
+        .SetFloat("roughness", 0.0f));
+    AddTeapot(  4.410f, -1.403f,     4.6f, AddMaterial(g_DiffuseShader)
+        .SetVector("color", { 0.55f, 0.65f, 0.50f })
+        .SetFloat("roughness", 0.4f));
+    AddTeapot( -7.328f,  1.637f,   -69.4f, AddMaterial(g_DiffuseShader)
+        .SetVector("color", { 0.08f, 0.12f, 0.40f })
+        .SetFloat("roughness", 0.1f));
+    AddTeapot( 12.184f,  6.675f,     5.8f, AddMaterial(g_DiffuseShader)
+        .SetVector("color", { 0.03f, 0.03f, 0.035f })
+        .SetFloat("roughness", 0.1f));
+    AddTeapot( -9.056f,  2.792f,    69.8f, AddMaterial(g_DiffuseShader)
+        .SetVector("color", { 0.05f, 0.45f, 0.45f }));
+    AddTeapot(-12.417f,  1.832f,   -86.4f, AddMaterial(g_DiffuseShader)
+        .SetVector("color", { 0.05f, 0.15f, 0.55f })
+        .SetFloat("ior", 1.974f)
+        .SetFloat("roughness", 0.15f));
+
+    // Glass: the color is what a unit of it lets through, and extinction how fast it takes the rest.
+    AddTeapot(  8.243f,  2.649f,  -178.8f, AddMaterial(g_GlassShader)
+        .SetVector("color", { 0.85f, 0.15f, 0.2f })
+        .SetFloat("ior", 1.55f)
+        .SetFloat("extinction", 3.0f)
+        .SetFloat("roughness", 0.0f));
+    AddTeapot(  4.475f,  2.758f,  -130.4f, AddMaterial(g_GlassShader)
+        .SetVector("color", { 0.45f, 0.85f, 0.90f })
+        .SetFloat("ior", 1.45f)
+        .SetFloat("extinction", 1.2f)
+        .SetFloat("roughness", 0.05f));
+    AddTeapot(-11.110f,  3.470f,    30.1f, AddMaterial(g_GlassShader)
+        .SetVector("color", { 0.92f, 0.86f, 0.19f })
+        .SetFloat("ior", 1.7f)
+        .SetFloat("roughness", 0.25f));
+    AddTeapot(  6.682f, -1.238f,    91.6f, AddMaterial(g_GlassShader)
+        .SetVector("color", { 0.6f, 0.9f, 0.7f })
+        .SetFloat("roughness", 0.15f));
+    AddTeapot(  4.329f,  7.246f,   -11.6f, AddMaterial(g_GlassShader)
+        .SetVector("color", { 0.95f, 0.88f, 0.55f })
+        .SetFloat("ior", 1.52f)
+        .SetFloat("extinction", 1.4f));
+    AddTeapot( -8.121f, -1.290f,    84.1f, AddMaterial(g_GlassShader)
+        .SetVector("color", { 0.3f, 0.7f, 0.35f })
+        .SetFloat("ior", 1.52f)
+        .SetFloat("extinction", 2.0f)
+        .SetFloat("roughness", 0.05f));
+    AddTeapot(-12.863f, -0.226f,    28.1f, AddMaterial(g_GlassShader)
+        .SetVector("color", { 0.45f, 0.45f, 0.45f }));
+    AddTeapot( -1.800f, -0.717f,    64.7f, AddMaterial(g_GlassShader)
+        .SetVector("color", { 0.98f, 0.98f, 0.98f })
+        .SetFloat("roughness", 0.0f));
+    AddTeapot(-12.706f,  6.621f,  -114.2f, AddMaterial(g_GlassShader)
+        .SetVector("color", { 0.20f, 0.80f, 0.45f })
+        .SetFloat("ior", 1.55f)
+        .SetFloat("extinction", 2.0f));
+    AddTeapot(  9.978f,  1.180f,    35.4f, AddMaterial(g_GlassShader)
+        .SetVector("color", { 0.95f, 0.6f, 0.15f })
+        .SetFloat("extinction", 1.5f)
+        .SetFloat("roughness", 0.0f));
+    AddTeapot(  2.079f, -2.134f,   -40.1f, AddMaterial(g_GlassShader)
+        .SetVector("color", { 0.70f, 0.40f, 0.90f })
+        .SetFloat("extinction", 2.0f)
+        .SetFloat("roughness", 0.1f));
+    AddTeapot(-11.426f, -3.072f,    37.4f, AddMaterial(g_GlassShader)
+        .SetVector("color", { 0.90f, 0.20f, 0.30f })
+        .SetFloat("ior", 1.6f)
+        .SetFloat("extinction", 2.8f));
+    AddTeapot( -8.735f, -6.839f,   120.5f, AddMaterial(g_GlassShader)
+        .SetVector("color", { 0.55f, 0.75f, 0.95f })
+        .SetFloat("ior", 1.45f)
+        .SetFloat("extinction", 1.2f)
+        .SetFloat("roughness", 0.35f));
+
+    // Clear, so they say nothing about roughness and take the glass shader's default.
+    AddTeapot(  6.225f,  6.118f,  -169.6f, AddMaterial(g_GlassShader)
+        .SetVector("color", { 0.15f, 0.75f, 0.80f })
+        .SetFloat("ior", 1.50f)
+        .SetFloat("extinction", 16.0f));
+    AddTeapot( 10.625f,  3.993f,  -122.5f, AddMaterial(g_GlassShader)
+        .SetVector("color", { 0.90f, 0.30f, 0.65f })
+        .SetFloat("ior", 1.55f)
+        .SetFloat("extinction", 18.0f));
+    AddTeapot(  1.130f,  2.652f,  -106.3f, AddMaterial(g_GlassShader)
+        .SetVector("color", { 0.60f, 0.95f, 0.30f })
+        .SetFloat("ior", 1.48f)
+        .SetFloat("extinction", 14.0f));
+    AddTeapot(  6.478f,  4.117f,   129.5f, AddMaterial(g_GlassShader)
+        .SetVector("color", { 0.15f, 0.30f, 0.95f })
+        .SetFloat("ior", 1.60f)
+        .SetFloat("extinction", 20.0f));
+    AddTeapot(-10.784f, -5.273f,    68.1f, AddMaterial(g_GlassShader)
+        .SetVector("color", { 0.95f, 0.50f, 0.10f })
+        .SetFloat("ior", 1.52f)
+        .SetFloat("extinction", 18.0f));
+
+    // Metal: the color is its reflectance head on, fading to white at grazing angles.
+    AddTeapot(  2.334f, -6.155f,    10.3f, AddMaterial(g_MetalShader)
+        .SetVector("color", { 0.91f, 0.92f, 0.92f })
+        .SetFloat("roughness", 0.3f));
+    AddTeapot(  0.094f, -6.829f,  -164.2f, AddMaterial(g_MetalShader)
+        .SetVector("color", { 0.35f, 0.36f, 0.38f })
+        .SetFloat("roughness", 0.25f));
+    AddTeapot(  0.484f, -0.503f,   -35.3f, AddMaterial(g_MetalShader)
+        .SetVector("color", { 0.972f, 0.960f, 0.915f })
+        .SetFloat("roughness", 0.2f));
+    AddTeapot( -8.313f, -4.327f,   123.9f, AddMaterial(g_MetalShader)
+        .SetVector("color", { 1.0f, 0.766f, 0.336f })
+        .SetFloat("roughness", 0.1f));
+    AddTeapot( -2.129f,  5.789f,   156.3f, AddMaterial(g_MetalShader)
+        .SetFloat("roughness", 0.15f));
+    AddTeapot(  4.773f, -6.697f,   124.8f, AddMaterial(g_MetalShader)
+        .SetVector("color", { 0.62f, 0.62f, 0.65f })
+        .SetFloat("roughness", 0.4f));
+    AddTeapot(-12.912f, -5.200f,    17.2f, AddMaterial(g_MetalShader)
+        .SetVector("color", { 0.549f, 0.556f, 0.554f })
+        .SetFloat("roughness", 0.0f));
+    AddTeapot( -4.220f, -3.045f,    -9.6f, AddMaterial(g_MetalShader)
+        .SetVector("color", { 0.30f, 0.34f, 0.42f })
+        .SetFloat("roughness", 0.1f));
+    AddTeapot( -0.467f,  1.319f,   173.7f, AddMaterial(g_MetalShader)
+        .SetVector("color", { 0.955f, 0.638f, 0.538f })
+        .SetFloat("roughness", 0.3f));
+    AddTeapot( -5.978f,  7.107f,   103.0f, AddMaterial(g_MetalShader)
+        .SetVector("color", { 0.85f, 0.70f, 0.35f })
+        .SetFloat("roughness", 0.2f));
+    AddTeapot(  8.732f,  4.664f,    85.5f, AddMaterial(g_MetalShader)
+        .SetVector("color", { 0.92f, 0.72f, 0.68f })
+        .SetFloat("roughness", 0.15f));
+    AddTeapot( -5.473f,  0.642f,  -167.4f, AddMaterial(g_MetalShader)
+        .SetVector("color", { 0.98f, 0.98f, 0.98f })
+        .SetFloat("roughness", 0.0f));
+    AddTeapot( -9.701f,  5.335f,    61.4f, AddMaterial(g_MetalShader)
+        .SetVector("color", { 0.72f, 0.45f, 0.25f })
+        .SetFloat("roughness", 0.35f));
+    AddTeapot( 12.826f, -1.487f,  -144.8f, AddMaterial(g_MetalShader)
+        .SetVector("color", { 0.562f, 0.565f, 0.578f })
+        .SetFloat("roughness", 0.0f));
+    AddTeapot(  9.035f, -0.953f,    23.1f, AddMaterial(g_MetalShader)
+        .SetVector("color", { 0.55f, 0.56f, 0.58f })
+        .SetFloat("roughness", 0.02f));
+    AddTeapot( -2.334f, -3.773f,   -46.1f, AddMaterial(g_MetalShader)
+        .SetVector("color", { 0.95f, 0.78f, 0.35f })
+        .SetFloat("roughness", 0.05f));
+    AddTeapot( -3.927f, -0.927f,   -70.9f, AddMaterial(g_MetalShader)
+        .SetVector("color", { 0.95f, 0.93f, 0.88f })
+        .SetFloat("roughness", 0.08f));
+    AddTeapot( 12.496f,  2.642f,  -117.7f, AddMaterial(g_MetalShader)
+        .SetVector("color", { 0.66f, 0.61f, 0.53f })
+        .SetFloat("roughness", 0.12f));
+}
+
+// A value in [0, 1) from a number, the same on every run: the grid's turns and colors vary from cell to cell
+// without changing from frame to frame. This is the hash the shaders use for their own sampling.
+static float Hashed(uint32_t value)
+{
+    value = value * 747796405u + 2891336453u;
+    value = ((value >> ((value >> 28) + 4u)) ^ value) * 277803737u;
+    value = (value >> 22) ^ value;
+
+    return (float)(value & 0xFFFFFFu) / 16777216.0f;
+}
+
+static float Saturate(float value)
+{
+    return value < 0.0f ? 0.0f : (value > 1.0f ? 1.0f : value);
+}
+
+// A color from a hue, a saturation and a value. Hue alone gives a wall of neon, so the grid varies all three.
+static Vec3 HsvColor(float hue, float saturation, float value)
+{
+    const float h    = (hue - std::floor(hue)) * 6.0f;
+    const Vec3  ramp = { Saturate(std::fabs(h - 3.0f) - 1.0f), Saturate(2.0f - std::fabs(h - 2.0f)), Saturate(2.0f - std::fabs(h - 4.0f)) };
+    const float base = 1.0f - saturation;
+
+    return { value * (base + saturation * ramp.x), value * (base + saturation * ramp.y), value * (base + saturation * ramp.z) };
+}
+
+// One teapot per cell over the whole floor, each with its own turn and material. The spacing is what two need when
+// both lie spout-and-handle along it, the worst case: the model is 6.4 wide against 4.0 deep.
+static void CreateTeapotGrid()
+{
+    const int   cells   = 13;
+    const float spacing = 2.5f;
+    const float origin  = -0.5f * (cells - 1) * spacing;
+
+    for (int row = 0; row < cells; row++)
+    {
+        for (int column = 0; column < cells; column++)
+        {
+            const uint32_t index = (uint32_t)(row * cells + column);
+            const float    x     = origin + column * spacing;
+            const float    z     = origin + row * spacing;
+
+            // A different irrational step along each axis puts a teapot's four neighbors 0.24, 0.38, 0.62 and 0.85
+            // of the way around the wheel from it. Random hues, or one sequence walked across both axes, leave
+            // neighbors that match, which a grid makes easy to spot.
+            const float hue = column * 0.6180339887f + row * 0.2360679775f;
+
+            // Everything else is hashed, which is what stops the hue lattice from reading as a pattern.
+            const float saturation = Hashed(index * 5u + 1u);
+            const float value      = Hashed(index * 5u + 2u);
+            const float pick       = Hashed(index * 5u + 3u);
+            const float rough      = Hashed(index * 5u + 4u);
+
+            // A fixed step per teapot, one full revolution over the grid: a couple of degrees along a row, a little
+            // under thirty along a column. It reads as a sweep rather than as every teapot pointing its own way.
+            const float yaw = index * (360.0f / (cells * cells));
+
+            if (pick < 0.30f)
+            {
+                // A metal reflects most of what lands on it, so its hue only tints an already bright surface.
+                AddTeapot(x, z, yaw, AddMaterial(g_MetalShader)
+                    .SetVector("color", HsvColor(hue, 0.10f + 0.35f * saturation, 0.65f + 0.35f * value))
+                    .SetFloat("roughness", 0.02f + 0.35f * rough));
+            }
+            else if (pick < 0.45f)
+            {
+                // Glass is the dearest to trace, so it takes the smallest share of the cells, and squaring the draw
+                // leaves most of them clear and a few frosted. Roughness stops at 0.3: this is a surface scatterer
+                // with single scattering, so a wider lobe loses energy at each of the four interfaces a view ray
+                // crosses and reads as a dark lump rather than milk. Absorption comes down with it for the same reason.
+                const float frost     = Hashed(index + 900000u);
+                const float roughness = 0.30f * frost * frost;
+
+                AddTeapot(x, z, yaw, AddMaterial(g_GlassShader)
+                    .SetVector("color", HsvColor(hue, 0.55f + 0.45f * saturation, 0.75f + 0.25f * value))
+                    .SetFloat("ior", 1.45f + 0.20f * rough)
+                    .SetFloat("extinction", (12.0f + 8.0f * value) * (1.0f - 1.60f * roughness))
+                    .SetFloat("roughness", roughness));
+            }
+            else if (pick < 0.90f)
+            {
+                AddTeapot(x, z, yaw, AddMaterial(g_DiffuseShader)
+                    .SetVector("color", HsvColor(hue, 0.40f + 0.55f * saturation, 0.30f + 0.60f * value))
+                    .SetFloat("roughness", 0.05f + 0.60f * rough));
+            }
+            else if (pick < 0.95f)
+            {
+                AddTeapot(x, z, yaw, AddMaterial(g_DiffuseShader)
+                    .SetVector("color", HsvColor(0, 0, 0.30f + 0.60f * value))
+                    .SetFloat("roughness", 0.05f));
+            }
+            else if (pick < 0.96f)
+            {
+                AddTeapot(x, z, yaw, AddMaterial(g_DiffuseShader)
+                    .SetVector("color", Vec3(0.0f, 0.0f, 0.1f))
+                    .SetFloat("roughness", 0.05f));
+            }
+            else
+            {
+                AddTeapot(x, z, yaw, AddMaterial(g_DiffuseShader)
+                    .SetVector("color", HsvColor(0, 0, 1))
+                    .SetFloat("roughness", 0.01f)
+                    .SetTexture("BaseColorMap", g_MarbleTextureSlot)
+                    .SetVector("uvScale", { 2.0f, 2.0f }));
+            }
+        }
+    }
+}
+
 static void CreateInstances()
 {
+    // The ground keeps its quad. Its uv spans 0 to 1 over the whole 32 units, so the texture is repeated across it.
     InstanceDescription ground;
     ground.mesh = MeshQuad;
     ground.transform = Transform::Scale({ 16.0f, 1.0f, 16.0f });
@@ -218,190 +559,8 @@ static void CreateInstances()
         .SetVector("uvScale", { 12.0f, 12.0f });
     AddInstance(ground);
 
-    InstanceDescription cube1;
-    cube1.mesh = MeshCube;
-    cube1.transform = Transform::Translation({ -3.2f, 1.0f, -0.6f }) * Transform::RotationY(Radians(25.0f));
-    cube1.material = &AddMaterial(g_DiffuseShader)
-        .SetVector("color", { 1.0f, 1.0f, 1.0f })
-        .SetTexture("BaseColorMap", g_CheckerTextureSlot);
-    AddInstance(cube1);
-
-    InstanceDescription cube2;
-    cube2.mesh = MeshCube;
-    cube2.transform = Transform::Translation({ -3.2f, 2.6f, -0.6f }) * Transform::RotationY(Radians(55.0f)) * Transform::Scale({ 0.6f, 0.6f, 0.6f });
-    cube2.material = &AddMaterial(g_DiffuseShader).SetVector("color", { 0.55f, 0.36f, 0.17f });
-    AddInstance(cube2);
-
-    InstanceDescription sphere0;
-    sphere0.mesh = MeshSphere;
-    sphere0.transform = Transform::Translation({ 3.6f, 1.0f, -1.0f });
-    sphere0.material = &AddMaterial(g_MetalShader).SetFloat("roughness", 0.15f);
-    AddInstance(sphere0);
-
-    InstanceDescription sphere1;
-    sphere1.mesh = MeshSphere;
-    sphere1.transform = Transform::Translation({ -1.2f, 0.75f, 2.6f }) * Transform::Scale({ 0.75f, 0.75f, 0.75f });
-    sphere1.material = &AddMaterial(g_DiffuseShader)
-        .SetTexture("BaseColorMap", g_MarbleTextureSlot)
-        .SetFloat("roughness", 0.0f);
-    AddInstance(sphere1);
-
-    InstanceDescription sphere2;
-    sphere2.mesh = MeshSphere;
-    sphere2.transform = Transform::Translation({ 0.2f, 1.3f, -1.4f }) * Transform::Scale({ 1.3f, 1.3f, 1.3f });
-    sphere2.material = &AddMaterial(g_GlassShader)
-        .SetVector("color", { 0.92f, 0.86f, 0.19f })
-        .SetFloat("ior", 1.7f)
-        .SetFloat("roughness", 0.25f);
-    AddInstance(sphere2);
-
-    InstanceDescription torus;
-    torus.mesh = MeshTorus;
-    torus.transform = Transform::Translation({ 2.6f, 0.32f, 1.6f }) * Transform::RotationY(Radians(20.0f));
-    torus.material = &AddMaterial(g_DiffuseShader).SetVector("color", { 0.80f, 0.55f, 0.15f });
-    AddInstance(torus);
-
-    InstanceDescription quad;
-    quad.mesh = MeshQuad;
-    quad.transform = Transform::Translation({ 1.8f, 1.6f, -4.2f }) * Transform::RotationY(Radians(-15.0f)) * Transform::RotationX(Radians(90.0f)) * Transform::Scale({ 1.6f, 1.0f, 1.6f });
-    quad.material = &AddMaterial(g_DiffuseShader).SetVector("color", { 0.20f, 0.50f, 0.22f });
-    AddInstance(quad);
-
-    InstanceDescription sphere3;
-    sphere3.mesh = MeshSphere;
-    sphere3.transform = Transform::Translation({ 0.35f, 0.55f, 2.95f }) * Transform::Scale({ 0.55f, 0.55f, 0.55f });
-    sphere3.material = &AddMaterial(g_GlassShader)
-        .SetVector("color", { 0.98f, 0.98f, 0.98f })
-        .SetFloat("roughness", 0.0f);
-    AddInstance(sphere3);
-
-    InstanceDescription cube4;
-    cube4.mesh = MeshCube;
-    cube4.transform = Transform::Translation({ -3.3f, 0.45f, 2.3f }) * Transform::RotationY(Radians(-20.0f)) * Transform::Scale({ 0.45f, 0.45f, 0.45f });
-    cube4.material = &AddMaterial(g_GlassShader)
-        .SetVector("color", { 0.55f, 0.75f, 0.95f })
-        .SetFloat("ior", 1.45f)
-        .SetFloat("extinction", 1.2f)
-        .SetFloat("roughness", 0.35f);
-    AddInstance(cube4);
-
-    InstanceDescription torus2;
-    torus2.mesh = MeshTorus;
-    torus2.transform = Transform::Translation({ -2.0f, 0.144f, 4.3f }) * Transform::RotationY(Radians(-35.0f)) * Transform::Scale({ 0.45f, 0.45f, 0.45f });
-    torus2.material = &AddMaterial(g_GlassShader)
-        .SetVector("color", { 0.85f, 0.15f, 0.2f })
-        .SetFloat("ior", 1.55f)
-        .SetFloat("extinction", 3.0f)
-        .SetFloat("roughness", 0.0f);
-    AddInstance(torus2);
-
-    InstanceDescription sphere4;
-    sphere4.mesh = MeshSphere;
-    sphere4.transform = Transform::Translation({ 4.4f, 0.6f, 2.7f }) * Transform::Scale({ 0.6f, 0.6f, 0.6f });
-    sphere4.material = &AddMaterial(g_DiffuseShader)
-        .SetVector("color", { 0.05f, 0.15f, 0.55f })
-        .SetFloat("ior", 1.974f)
-        .SetFloat("roughness", 0.15f);
-    AddInstance(sphere4);
-
-    InstanceDescription sphere5;
-    sphere5.mesh = MeshSphere;
-    sphere5.transform = Transform::Translation({ 2.0f, 0.5f, -0.8f }) * Transform::Scale({ 0.5f, 0.5f, 0.5f });
-    sphere5.material = &AddMaterial(g_DiffuseShader)
-        .SetVector("color", { 0.45f, 0.3f, 0.6f })
-        .SetFloat("roughness", 0.4f);
-    AddInstance(sphere5);
-
-    InstanceDescription cube5;
-    cube5.mesh = MeshCube;
-    cube5.transform = Transform::Translation({ 5.2f, 1.0f, -2.4f }) * Transform::RotationY(Radians(15.0f)) * Transform::Scale({ 0.35f, 1.0f, 0.35f });
-    cube5.material = &AddMaterial(g_GlassShader)
-        .SetVector("color", { 0.3f, 0.7f, 0.35f })
-        .SetFloat("ior", 1.52f)
-        .SetFloat("extinction", 2.0f)
-        .SetFloat("roughness", 0.05f);
-    AddInstance(cube5);
-
-    InstanceDescription cylinder1;
-    cylinder1.mesh = MeshCylinder;
-    cylinder1.transform = Transform::Translation({ -1.7f, 1.2f, -3.6f }) * Transform::Scale({ 0.4f, 1.2f, 0.4f });
-    cylinder1.material = &AddMaterial(g_DiffuseShader)
-        .SetVector("color", { 0.9f, 0.9f, 0.87f })
-        .SetFloat("roughness", 0.2f);
-    AddInstance(cylinder1);
-
-    InstanceDescription cylinder2;
-    cylinder2.mesh = MeshCylinder;
-    cylinder2.transform = Transform::Translation({ 3.2f, 0.12f, 4.0f }) * Transform::Scale({ 0.6f, 0.12f, 0.6f });
-    cylinder2.material = &AddMaterial(g_DiffuseShader)
-        .SetVector("color", { 0.03f, 0.03f, 0.035f })
-        .SetFloat("roughness", 0.1f);
-    AddInstance(cylinder2);
-
-    // Stands on cylinder2, lifted a hair above its top so the two faces don't coincide.
-    InstanceDescription cylinder3;
-    cylinder3.mesh = MeshCylinder;
-    cylinder3.transform = Transform::Translation({ 3.2f, 0.645f, 4.0f }) * Transform::Scale({ 0.3f, 0.4f, 0.3f });
-    cylinder3.material = &AddMaterial(g_GlassShader)
-        .SetVector("color", { 0.95f, 0.6f, 0.15f })
-        .SetFloat("extinction", 1.5f)
-        .SetFloat("roughness", 0.0f);
-    AddInstance(cylinder3);
-
-    InstanceDescription torus3;
-    torus3.mesh = MeshTorus;
-    torus3.transform = Transform::Translation({ -4.8f, 0.73f, 1.0f }) * Transform::RotationY(Radians(60.0f)) * Transform::RotationX(Radians(90.0f)) * Transform::Scale({ 0.55f, 0.55f, 0.55f });
-    torus3.material = &AddMaterial(g_DiffuseShader)
-        .SetVector("color", { 0.6f, 0.04f, 0.04f })
-        .SetFloat("ior", 1.6f)
-        .SetFloat("roughness", 0.05f);
-    AddInstance(torus3);
-
-    InstanceDescription cylinder4;
-    cylinder4.mesh = MeshCylinder;
-    cylinder4.transform = Transform::Translation({ -0.4f, 0.302f, 4.5f }) * Transform::RotationY(Radians(30.0f)) * Transform::RotationX(Radians(90.0f)) * Transform::Scale({ 0.3f, 0.6f, 0.3f });
-    cylinder4.material = &AddMaterial(g_DiffuseShader).SetVector("color", { 0.85f, 0.35f, 0.08f });
-    AddInstance(cylinder4);
-
-    InstanceDescription sphere6;
-    sphere6.mesh = MeshSphere;
-    sphere6.transform = Transform::Translation({ 1.6f, 0.45f, 4.8f }) * Transform::Scale({ 0.45f, 0.45f, 0.45f });
-    sphere6.material = &AddMaterial(g_MetalShader)
-        .SetVector("color", { 1.0f, 0.766f, 0.336f })
-        .SetFloat("roughness", 0.1f);
-    AddInstance(sphere6);
-
-    InstanceDescription cube6;
-    cube6.mesh = MeshCube;
-    cube6.transform = Transform::Translation({ -3.9f, 0.4f, 3.6f }) * Transform::RotationY(Radians(45.0f)) * Transform::Scale({ 0.4f, 0.4f, 0.4f });
-    cube6.material = &AddMaterial(g_MetalShader)
-        .SetVector("color", { 0.562f, 0.565f, 0.578f })
-        .SetFloat("roughness", 0.0f);
-    AddInstance(cube6);
-
-    InstanceDescription torus4;
-    torus4.mesh = MeshTorus;
-    torus4.transform = Transform::Translation({ 7.5f, 0.795f, -3.5f }) * Transform::RotationY(Radians(-50.0f)) * Transform::RotationX(Radians(90.0f)) * Transform::Scale({ 0.6f, 0.6f, 0.6f });
-    torus4.material = &AddMaterial(g_MetalShader)
-        .SetVector("color", { 0.955f, 0.638f, 0.538f })
-        .SetFloat("roughness", 0.3f);
-    AddInstance(torus4);
-
-    InstanceDescription cube7;
-    cube7.mesh = MeshCube;
-    cube7.transform = Transform::Translation({ 9.0f, 0.6f, -2.5f }) * Transform::RotationY(Radians(30.0f)) * Transform::Scale({ 0.6f, 0.6f, 0.6f });
-    cube7.material = &AddMaterial(g_MetalShader)
-        .SetVector("color", { 0.549f, 0.556f, 0.554f })
-        .SetFloat("roughness", 0.0f);
-    AddInstance(cube7);
-
-    InstanceDescription sphere7;
-    sphere7.mesh = MeshSphere;
-    sphere7.transform = Transform::Translation({ -10.5f, 0.8f, -4.5f }) * Transform::Scale({ 0.8f, 0.8f, 0.8f });
-    sphere7.material = &AddMaterial(g_MetalShader)
-        .SetVector("color", { 0.972f, 0.960f, 0.915f })
-        .SetFloat("roughness", 0.2f);
-    AddInstance(sphere7);
+    // Swap this for CreateScatteredTeapots() to get the hand placed arrangement back.
+    CreateTeapotGrid();
 }
 
 static void BuildBLASes()
@@ -658,7 +817,6 @@ void DestroyRayTracingScene()
 
     g_Textures.clear();
     g_WhiteTextureSlot = UINT32_MAX;
-    g_CheckerTextureSlot = UINT32_MAX;
     g_MarbleTextureSlot = UINT32_MAX;
 
     g_Meshes.clear();
