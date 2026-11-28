@@ -55,6 +55,7 @@ static RayTracingSurfaceShader g_GlassShader;
 
 static std::vector<Image> g_Textures;
 static uint32_t           g_WhiteTextureSlot = UINT32_MAX;   // the texture of a material that has none of its own
+static uint32_t           g_CheckerTextureSlot = UINT32_MAX;
 static uint32_t           g_MarbleTextureSlot = UINT32_MAX;
 static uint32_t           g_TerrainTextureSlot = UINT32_MAX;
 
@@ -85,8 +86,12 @@ static uint32_t AddTexture(DescriptorHeap& resourceHeap, const Image& texture)
 static bool CreateTextures(DescriptorHeap& resourceHeap)
 {
     g_WhiteTextureSlot = AddTexture(resourceHeap, CreateWhiteTexture());
+    g_CheckerTextureSlot = AddTexture(resourceHeap, LoadTexture("Checker.png"));
     g_MarbleTextureSlot = AddTexture(resourceHeap, LoadTexture("Marble.png"));
     g_TerrainTextureSlot = AddTexture(resourceHeap, LoadTexture("Tiles.png"));
+
+    if (g_CheckerTextureSlot == UINT32_MAX)
+        g_CheckerTextureSlot = g_WhiteTextureSlot;
 
     if (g_MarbleTextureSlot == UINT32_MAX)
         g_MarbleTextureSlot = g_WhiteTextureSlot;
@@ -548,6 +553,196 @@ static void CreateTeapotGrid()
     }
 }
 
+// The scene before the teapots: the primitive meshes spread over the ground, a material each. The ground
+// itself comes from CreateInstances, which picks this or one of the teapot layouts.
+static void CreatePrimitiveInstances()
+{
+    InstanceDescription cube1;
+    cube1.mesh = MeshCube;
+    cube1.transform = Transform::Translation({ -3.2f, 1.0f, -0.6f }) * Transform::RotationY(Radians(25.0f));
+    cube1.material = &AddMaterial(g_DiffuseShader)
+        .SetVector("color", { 1.0f, 1.0f, 1.0f })
+        .SetTexture("BaseColorMap", g_CheckerTextureSlot);
+    AddInstance(cube1);
+
+    InstanceDescription cube2;
+    cube2.mesh = MeshCube;
+    cube2.transform = Transform::Translation({ -3.2f, 2.6f, -0.6f }) * Transform::RotationY(Radians(55.0f)) * Transform::Scale({ 0.6f, 0.6f, 0.6f });
+    cube2.material = &AddMaterial(g_DiffuseShader).SetVector("color", { 0.55f, 0.36f, 0.17f });
+    AddInstance(cube2);
+
+    InstanceDescription sphere0;
+    sphere0.mesh = MeshSphere;
+    sphere0.transform = Transform::Translation({ 3.6f, 1.0f, -1.0f });
+    sphere0.material = &AddMaterial(g_MetalShader).SetFloat("roughness", 0.15f);
+    AddInstance(sphere0);
+
+    InstanceDescription sphere1;
+    sphere1.mesh = MeshSphere;
+    sphere1.transform = Transform::Translation({ -1.2f, 0.75f, 2.6f }) * Transform::Scale({ 0.75f, 0.75f, 0.75f });
+    sphere1.material = &AddMaterial(g_DiffuseShader)
+        .SetTexture("BaseColorMap", g_MarbleTextureSlot)
+        .SetFloat("roughness", 0.0f);
+    AddInstance(sphere1);
+
+    InstanceDescription sphere2;
+    sphere2.mesh = MeshSphere;
+    sphere2.transform = Transform::Translation({ 0.2f, 1.3f, -1.4f }) * Transform::Scale({ 1.3f, 1.3f, 1.3f });
+    sphere2.material = &AddMaterial(g_GlassShader)
+        .SetVector("color", { 0.92f, 0.86f, 0.19f })
+        .SetFloat("ior", 1.7f)
+        .SetFloat("roughness", 0.25f);
+    AddInstance(sphere2);
+
+    InstanceDescription torus;
+    torus.mesh = MeshTorus;
+    torus.transform = Transform::Translation({ 2.6f, 0.32f, 1.6f }) * Transform::RotationY(Radians(20.0f));
+    torus.material = &AddMaterial(g_DiffuseShader).SetVector("color", { 0.80f, 0.55f, 0.15f });
+    AddInstance(torus);
+
+    InstanceDescription quad;
+    quad.mesh = MeshQuad;
+    quad.transform = Transform::Translation({ 1.8f, 1.6f, -4.2f }) * Transform::RotationY(Radians(-15.0f)) * Transform::RotationX(Radians(90.0f)) * Transform::Scale({ 1.6f, 1.0f, 1.6f });
+    quad.material = &AddMaterial(g_DiffuseShader).SetVector("color", { 0.20f, 0.50f, 0.22f });
+    AddInstance(quad);
+
+    InstanceDescription sphere3;
+    sphere3.mesh = MeshSphere;
+    sphere3.transform = Transform::Translation({ 0.35f, 0.55f, 2.95f }) * Transform::Scale({ 0.55f, 0.55f, 0.55f });
+    sphere3.material = &AddMaterial(g_GlassShader)
+        .SetVector("color", { 0.98f, 0.98f, 0.98f })
+        .SetFloat("roughness", 0.0f);
+    AddInstance(sphere3);
+
+    InstanceDescription cube4;
+    cube4.mesh = MeshCube;
+    cube4.transform = Transform::Translation({ -3.3f, 0.45f, 2.3f }) * Transform::RotationY(Radians(-20.0f)) * Transform::Scale({ 0.45f, 0.45f, 0.45f });
+    cube4.material = &AddMaterial(g_GlassShader)
+        .SetVector("color", { 0.55f, 0.75f, 0.95f })
+        .SetFloat("ior", 1.45f)
+        .SetFloat("extinction", 1.2f)
+        .SetFloat("roughness", 0.35f);
+    AddInstance(cube4);
+
+    InstanceDescription torus2;
+    torus2.mesh = MeshTorus;
+    torus2.transform = Transform::Translation({ -2.0f, 0.144f, 4.3f }) * Transform::RotationY(Radians(-35.0f)) * Transform::Scale({ 0.45f, 0.45f, 0.45f });
+    torus2.material = &AddMaterial(g_GlassShader)
+        .SetVector("color", { 0.85f, 0.15f, 0.2f })
+        .SetFloat("ior", 1.55f)
+        .SetFloat("extinction", 3.0f)
+        .SetFloat("roughness", 0.0f);
+    AddInstance(torus2);
+
+    InstanceDescription sphere4;
+    sphere4.mesh = MeshSphere;
+    sphere4.transform = Transform::Translation({ 4.4f, 0.6f, 2.7f }) * Transform::Scale({ 0.6f, 0.6f, 0.6f });
+    sphere4.material = &AddMaterial(g_DiffuseShader)
+        .SetVector("color", { 0.05f, 0.15f, 0.55f })
+        .SetFloat("ior", 1.974f)
+        .SetFloat("roughness", 0.15f);
+    AddInstance(sphere4);
+
+    InstanceDescription sphere5;
+    sphere5.mesh = MeshSphere;
+    sphere5.transform = Transform::Translation({ 2.0f, 0.5f, -0.8f }) * Transform::Scale({ 0.5f, 0.5f, 0.5f });
+    sphere5.material = &AddMaterial(g_DiffuseShader)
+        .SetVector("color", { 0.45f, 0.3f, 0.6f })
+        .SetFloat("roughness", 0.4f);
+    AddInstance(sphere5);
+
+    InstanceDescription cube5;
+    cube5.mesh = MeshCube;
+    cube5.transform = Transform::Translation({ 5.2f, 1.0f, -2.4f }) * Transform::RotationY(Radians(15.0f)) * Transform::Scale({ 0.35f, 1.0f, 0.35f });
+    cube5.material = &AddMaterial(g_GlassShader)
+        .SetVector("color", { 0.3f, 0.7f, 0.35f })
+        .SetFloat("ior", 1.52f)
+        .SetFloat("extinction", 2.0f)
+        .SetFloat("roughness", 0.05f);
+    AddInstance(cube5);
+
+    InstanceDescription cylinder1;
+    cylinder1.mesh = MeshCylinder;
+    cylinder1.transform = Transform::Translation({ -1.7f, 1.2f, -3.6f }) * Transform::Scale({ 0.4f, 1.2f, 0.4f });
+    cylinder1.material = &AddMaterial(g_DiffuseShader)
+        .SetVector("color", { 0.9f, 0.9f, 0.87f })
+        .SetFloat("roughness", 0.2f);
+    AddInstance(cylinder1);
+
+    InstanceDescription cylinder2;
+    cylinder2.mesh = MeshCylinder;
+    cylinder2.transform = Transform::Translation({ 3.2f, 0.12f, 4.0f }) * Transform::Scale({ 0.6f, 0.12f, 0.6f });
+    cylinder2.material = &AddMaterial(g_DiffuseShader)
+        .SetVector("color", { 0.03f, 0.03f, 0.035f })
+        .SetFloat("roughness", 0.1f);
+    AddInstance(cylinder2);
+
+    // Stands on cylinder2, lifted a hair above its top so the two faces don't coincide.
+    InstanceDescription cylinder3;
+    cylinder3.mesh = MeshCylinder;
+    cylinder3.transform = Transform::Translation({ 3.2f, 0.645f, 4.0f }) * Transform::Scale({ 0.3f, 0.4f, 0.3f });
+    cylinder3.material = &AddMaterial(g_GlassShader)
+        .SetVector("color", { 0.95f, 0.6f, 0.15f })
+        .SetFloat("extinction", 1.5f)
+        .SetFloat("roughness", 0.0f);
+    AddInstance(cylinder3);
+
+    InstanceDescription torus3;
+    torus3.mesh = MeshTorus;
+    torus3.transform = Transform::Translation({ -4.8f, 0.73f, 1.0f }) * Transform::RotationY(Radians(60.0f)) * Transform::RotationX(Radians(90.0f)) * Transform::Scale({ 0.55f, 0.55f, 0.55f });
+    torus3.material = &AddMaterial(g_DiffuseShader)
+        .SetVector("color", { 0.6f, 0.04f, 0.04f })
+        .SetFloat("ior", 1.6f)
+        .SetFloat("roughness", 0.05f);
+    AddInstance(torus3);
+
+    InstanceDescription cylinder4;
+    cylinder4.mesh = MeshCylinder;
+    cylinder4.transform = Transform::Translation({ -0.4f, 0.302f, 4.5f }) * Transform::RotationY(Radians(30.0f)) * Transform::RotationX(Radians(90.0f)) * Transform::Scale({ 0.3f, 0.6f, 0.3f });
+    cylinder4.material = &AddMaterial(g_DiffuseShader).SetVector("color", { 0.85f, 0.35f, 0.08f });
+    AddInstance(cylinder4);
+
+    InstanceDescription sphere6;
+    sphere6.mesh = MeshSphere;
+    sphere6.transform = Transform::Translation({ 1.6f, 0.45f, 4.8f }) * Transform::Scale({ 0.45f, 0.45f, 0.45f });
+    sphere6.material = &AddMaterial(g_MetalShader)
+        .SetVector("color", { 1.0f, 0.766f, 0.336f })
+        .SetFloat("roughness", 0.1f);
+    AddInstance(sphere6);
+
+    InstanceDescription cube6;
+    cube6.mesh = MeshCube;
+    cube6.transform = Transform::Translation({ -3.9f, 0.4f, 3.6f }) * Transform::RotationY(Radians(45.0f)) * Transform::Scale({ 0.4f, 0.4f, 0.4f });
+    cube6.material = &AddMaterial(g_MetalShader)
+        .SetVector("color", { 0.562f, 0.565f, 0.578f })
+        .SetFloat("roughness", 0.0f);
+    AddInstance(cube6);
+
+    InstanceDescription torus4;
+    torus4.mesh = MeshTorus;
+    torus4.transform = Transform::Translation({ 7.5f, 0.795f, -3.5f }) * Transform::RotationY(Radians(-50.0f)) * Transform::RotationX(Radians(90.0f)) * Transform::Scale({ 0.6f, 0.6f, 0.6f });
+    torus4.material = &AddMaterial(g_MetalShader)
+        .SetVector("color", { 0.955f, 0.638f, 0.538f })
+        .SetFloat("roughness", 0.3f);
+    AddInstance(torus4);
+
+    InstanceDescription cube7;
+    cube7.mesh = MeshCube;
+    cube7.transform = Transform::Translation({ 9.0f, 0.6f, -2.5f }) * Transform::RotationY(Radians(30.0f)) * Transform::Scale({ 0.6f, 0.6f, 0.6f });
+    cube7.material = &AddMaterial(g_MetalShader)
+        .SetVector("color", { 0.549f, 0.556f, 0.554f })
+        .SetFloat("roughness", 0.0f);
+    AddInstance(cube7);
+
+    InstanceDescription sphere7;
+    sphere7.mesh = MeshSphere;
+    sphere7.transform = Transform::Translation({ -10.5f, 0.8f, -4.5f }) * Transform::Scale({ 0.8f, 0.8f, 0.8f });
+    sphere7.material = &AddMaterial(g_MetalShader)
+        .SetVector("color", { 0.972f, 0.960f, 0.915f })
+        .SetFloat("roughness", 0.2f);
+    AddInstance(sphere7);
+}
+
 static void CreateInstances()
 {
     // The ground keeps its quad. Its uv spans 0 to 1 over the whole 32 units, so the texture is repeated across it.
@@ -559,8 +754,10 @@ static void CreateInstances()
         .SetVector("uvScale", { 12.0f, 12.0f });
     AddInstance(ground);
 
-    // Swap this for CreateScatteredTeapots() to get the hand placed arrangement back.
+    // One of these. The others stay as they are, ready to be swapped in.
     CreateTeapotGrid();
+    //CreateScatteredTeapots();
+    //CreatePrimitiveInstances();
 }
 
 static void BuildBLASes()
@@ -817,6 +1014,7 @@ void DestroyRayTracingScene()
 
     g_Textures.clear();
     g_WhiteTextureSlot = UINT32_MAX;
+    g_CheckerTextureSlot = UINT32_MAX;
     g_MarbleTextureSlot = UINT32_MAX;
 
     g_Meshes.clear();
