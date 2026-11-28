@@ -70,3 +70,12 @@ Glass and metal: more surface shaders, each with its own hit group, mixed freely
 
 Textures loaded from PNG. The slot a texture occupies in the resource heap travels in the hit record like any other
 material property.
+
+![An environment map](docs/images/07-environment-map.png)
+
+An environment map read from an .exr file.
+
+![Meshes from .obj files](docs/images/08-obj-meshes.png)
+
+Meshe loaded from .obj file. One teapot, instanced 169 times against a single bottom level acceleration
+structure.

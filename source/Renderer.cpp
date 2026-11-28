@@ -42,7 +42,7 @@ EnvironmentSun     g_Sun;
 
 // The environment the rays that hit nothing see. Any .exr in the textures folder works, either six square faces in
 // a strip or a 2:1 panorama. Leaving it empty keeps the sky gradient the renderer bakes itself.
-static const char* g_EnvironmentMapFile = "kloofendal_48d_partly_cloudy_puresky_4k.exr";
+static const char* g_EnvironmentMapFile = "resting_place_4k.exr";
 RayTracingGlobalResources g_GlobalResources;
 RayTracingRayGenShader    g_RayGenShader;
 RayTracingHitRecords      g_HitRecords;

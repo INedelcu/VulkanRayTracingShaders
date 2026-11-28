@@ -13,7 +13,7 @@ RWTexture2D<float4> Accumulation : register(u1, space1);
 RWTexture2D<float4> Output : register(u2, space1);
 
 static const uint   kMaxPathSegments = 12;
-static const float  kExposure        = 1;
+static const float  kExposure        = 0.9f;
 
 // The share of sunlight reaching origin along direction, a point of the sun disc the hit shader picked: 0 behind an
 // opaque surface, the glass's tint behind glass, 1 in the open. Glass is non-opaque only for shadow rays, so its
